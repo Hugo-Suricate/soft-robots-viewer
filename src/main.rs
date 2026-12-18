@@ -7,7 +7,7 @@ use bevy_obj::ObjPlugin;
 use bevy_panorbit_camera::{PanOrbitCameraPlugin, PanOrbitCamera};
 
 // kinematics library
-// use k::prelude::*;
+use k::prelude::*;
 use k::link::Geometry;
 
 use core::f32;
@@ -69,11 +69,13 @@ fn setup(
             let transform = convert_nalgebra_transform(visual.world_transform().unwrap_or(k::Isometry3::default()));
             match &visual.geometry {
                 Geometry::Mesh {filename, ..} => {
+                    let col = match link_index%2 { 0 => Color::srgb(0.3, 0.5, 0.3), _ => Color::srgb(0.5, 0.3, 0.3) };
                     commands.spawn((
                         WorldAssetRoot(asset_server.load(filename)),
                         transform,
                         RobotPart{link_idx : link_index, visual_idx : visual_index},
                         Name::new(format!("{}_mesh", link.name)),
+                        MeshMaterial3d(materials.add(col))
                     ));
                 },
                 _ => {}
@@ -124,18 +126,18 @@ fn update(
     if let Some(chain_res) = chain_res {
         let chain = &chain_res.0;
 
-        let angles = vec![f32::sin(0.2*t), 
-                          f32::sin(0.23*t + 1.0), 
-                          f32::sin(0.37*t + 0.2), 
-                          f32::sin(0.51*t + 0.4), 
-                          f32::sin(0.53*t + 0.1), 
-                          f32::sin(0.57*t)];
-        chain.set_joint_positions_clamped(&angles);
-        chain.update_link_transforms();
+        // let angles = vec![f32::sin(0.2*t), 
+        //                   f32::sin(0.23*t + 1.0), 
+        //                   f32::sin(0.37*t + 0.2), 
+        //                   f32::sin(0.51*t + 0.4), 
+        //                   f32::sin(0.53*t + 0.1), 
+        //                   f32::sin(0.57*t)];
+        // chain.set_joint_positions_clamped(&angles);
+        // chain.update_link_transforms();
 
-        // let target_link = chain.find("wrist_roll").unwrap();
-        // let arm = k::SerialChain::from_end(target_link);
-        // let mut solver = k::JacobianIkSolver::default();
+        let target_link = chain.find("wrist_roll").unwrap();
+        let arm = k::SerialChain::from_end(target_link);
+        let mut solver = k::JacobianIkSolver::default();
         // let target = k::Isometry3::from_parts(
         //     k::Translation3::new(0.6*f32::sin(0.3*t), 
         //     0.7 + 0.2*f32::sin(0.17*t + 0.2),
@@ -143,20 +145,20 @@ fn update(
         //     ),
         //     k::UnitQuaternion::identity()
         // );
+        let target = k::Isometry3::from_parts(
+            k::Translation3::new(0.35 + 0.1*f32::sin(1.0*t), 0.55 + 0.05*f32::sin(0.3*t + 0.5), -0.223 + 0.1*f32::cos(1.5*t)),
+            k::UnitQuaternion::identity());
 
-        // solver.allowable_target_angle = 5.0;
+        solver.allowable_target_angle = 5.0;
 
-        // // solve and move the manipulator angles
-        // match solver.solve(&arm, &target) {
-        //     Ok(_) => {
-        //         println!("solved angles={:?}", chain.joint_positions());
-        //         chain.update_link_transforms();
-        //     },
-        //     Err(err) => {error!("{}", err);}
-        // }
-        // else {
-        //     println!("Failed solve");
-        // }
+        // solve and move the manipulator angles
+        match solver.solve(&arm, &target) {
+            Ok(_) => {
+                // println!("solved angles={:?}", chain.joint_positions());
+                chain.update_link_transforms();
+            },
+            Err(err) => {error!("{}", err);}
+        }
 
         let links: Vec<k::node::LinkRefGuard<'_, f32>> = chain.iter_links().collect();
         for (part_id, mut part_transform) in &mut robot_parts {
